@@ -6,6 +6,7 @@ import android.util.Log
 import java.io.File
 import com.amap.api.maps.MapsInitializer
 import com.sinus.pinmap.ui.utils.AppSettings
+import com.sinus.pinmap.ui.utils.DatabaseBackup
 import com.sinus.pinmap.ui.utils.AuthState
 
 class PinmapApplication : Application() {
@@ -14,6 +15,9 @@ class PinmapApplication : Application() {
         super.onCreate()
         AuthState.init(this)
         AppSettings.init(this)
+        // 先应用排队的恢复，再在 Room 打开之前给当前库留一份快照
+        DatabaseBackup.applyPendingRestore(this)
+        DatabaseBackup.snapshotBeforeOpen(this)
         logDatabaseState()
         val savedKey = AuthState.getSavedKey()
         val apiKey = savedKey ?: BuildConfig.MAPS_API_KEY
@@ -64,6 +68,12 @@ class PinmapApplication : Application() {
             tag,
             "媒体文件: images=${fileCount("images")} avatars=${fileCount("avatars")} " +
                 "category_icons=${fileCount("category_icons")}"
+        )
+        val backups = DatabaseBackup.listBackups(this)
+        Log.e(
+            tag,
+            "数据库备份: ${backups.size} 份" +
+                (backups.firstOrNull()?.let { "，最近 ${it.file.name} pins=${it.pinCount} v${it.version}" } ?: "")
         )
     }
 

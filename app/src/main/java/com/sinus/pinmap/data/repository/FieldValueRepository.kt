@@ -20,6 +20,9 @@ class FieldValueRepository(private val mFieldValueStore: FieldValueStore) {
     fun getFieldValuesByTemplate(fieldTemplateId: Long): Flow<List<FieldValue>> =
         mFieldValueStore.getFieldValuesByTemplate(fieldTemplateId)
 
+    suspend fun getFieldValuesByTemplateOnce(fieldTemplateId: Long): List<FieldValue> =
+        mFieldValueStore.getFieldValuesByTemplateOnce(fieldTemplateId)
+
     suspend fun insertFieldValue(fieldValue: FieldValue): Long =
         mFieldValueStore.insertFieldValue(fieldValue)
 

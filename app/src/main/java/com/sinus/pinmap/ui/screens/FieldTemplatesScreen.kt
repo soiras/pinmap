@@ -35,12 +35,14 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import com.sinus.pinmap.data.database.PinmapDatabase
 import com.sinus.pinmap.data.entity.FieldTemplate
+import com.sinus.pinmap.data.entity.FieldType
 import com.sinus.pinmap.data.repository.CategoryRepository
 import com.sinus.pinmap.data.repository.FieldTemplateRepository
 import com.sinus.pinmap.data.repository.FieldValueRepository
 import com.sinus.pinmap.data.repository.PinRepository
 import com.sinus.pinmap.ui.MAX_FIELDS_PER_ROW
 import com.sinus.pinmap.ui.groupFieldRows
+import com.sinus.pinmap.ui.utils.MediaFileHelper
 import com.sinus.pinmap.ui.hasFullRowField
 import com.sinus.pinmap.ui.rowGroupKey
 import com.sinus.pinmap.ui.utils.PinExporter
@@ -547,9 +549,16 @@ fun FieldTemplatesScreen(
                 confirmButton = {
                     Button(onClick = {
                         scope.launch {
-                            // 先删该模板的所有字段值，再删模板本身
+                            // 先取出该模板的字段值：删除记录后它们的 value（图片/视频路径）就查不到了，
+                            // 媒体文件会永远留在 files/images 里
+                            val values = valueRepo.getFieldValuesByTemplateOnce(template.id)
                             valueRepo.deleteFieldValuesByTemplate(template.id)
                             templateRepo.deleteFieldTemplate(template)
+                            if (template.fieldType == FieldType.IMAGE || template.fieldType == FieldType.VIDEO) {
+                                withContext(Dispatchers.IO) {
+                                    MediaFileHelper.deleteFiles(context, values.map { it.value })
+                                }
+                            }
                             load()
                         }
                         templateToDelete = null

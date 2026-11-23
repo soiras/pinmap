@@ -20,6 +20,7 @@ import com.sinus.pinmap.data.entity.FieldTemplate
 import com.sinus.pinmap.data.entity.FieldValue
 import com.sinus.pinmap.data.entity.OfflineMap
 import com.sinus.pinmap.data.entity.Pin
+import com.sinus.pinmap.ui.utils.DatabaseBackup
 
 @Database(
     entities = [
@@ -44,6 +45,9 @@ abstract class PinmapDatabase : RoomDatabase() {
 
     companion object {
         private const val TAG = "Soiras-PinmapDatabase"
+
+        /** 与 @Database 的 version 保持一致，备份恢复时用来判断版本兼容 */
+        const val DATABASE_VERSION = 11
 
         @Volatile
         private var mInstance: PinmapDatabase? = null
@@ -189,6 +193,7 @@ abstract class PinmapDatabase : RoomDatabase() {
                                 "Room onOpen：pins=${db.countRows("pins")} " +
                                     "categories=${db.countRows("categories")}"
                             )
+                            DatabaseBackup.scheduleAutoBackup(context.applicationContext, db)
                         }
 
                         override fun onDestructiveMigration(db: SupportSQLiteDatabase) {

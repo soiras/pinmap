@@ -14,6 +14,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -280,6 +281,8 @@ fun PinEditScreen(
     var hasVideoPermission by remember { mutableStateOf(hasMediaPermission(true)) }
     var pendingImageTemplateId by remember { mutableStateOf<Long?>(null) }
     var pendingPickerMime by remember { mutableStateOf<String?>(null) }
+    // 本次编辑里已经复制进私有目录的媒体：中途返回、或保存后没被引用的都要删掉
+    val createdMedia = remember { mutableListOf<String>() }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -303,6 +306,7 @@ fun PinEditScreen(
                             FileOutputStream(destFile).use { output -> input.copyTo(output) }
                         }
                         val uriStr = Uri.fromFile(destFile).toString()
+                        createdMedia.add(uriStr)
                         if (tid == AVATAR_TEMPLATE_ID) {
                             avatarDeleted = false
                             editingAvatar = uriStr; markDirty()
@@ -349,6 +353,19 @@ fun PinEditScreen(
         }
     }
 
+    /** 放弃本次编辑：删掉这次挑选并复制进私有目录、但没有保存的媒体文件 */
+    fun discardDraft() {
+        if (createdMedia.isEmpty()) return
+        val drafts = createdMedia.toList()
+        createdMedia.clear()
+        scope.launch(Dispatchers.IO) { MediaFileHelper.deleteFiles(context, drafts) }
+    }
+
+    BackHandler {
+        discardDraft()
+        onBack(pinLat, pinLng)
+    }
+
     fun getImages(template: FieldTemplate): List<String> {
         val edited = editingImages[template.id]
         if (edited != null) {
@@ -385,7 +402,7 @@ fun PinEditScreen(
             TopAppBar(
                 title = { Text(if (isCreate) "新建标记" else "编辑标记") },
                 navigationIcon = {
-                    IconButton(onClick = { onBack(pinLat, pinLng) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                    IconButton(onClick = { discardDraft(); onBack(pinLat, pinLng) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
                 actions = {
                     Box {
@@ -862,6 +879,14 @@ fun PinEditScreen(
                                 MediaFileHelper.deleteFiles(context, toDelete)
                             }
                         }
+                        // 这次挑选过、但没进最终结果的草稿文件
+                        val unusedDrafts = createdMedia.filterNot { it in newMediaRefs }
+                        createdMedia.clear()
+                        if (unusedDrafts.isNotEmpty()) {
+                            withContext(Dispatchers.IO) {
+                                MediaFileHelper.deleteFiles(context, unusedDrafts)
+                            }
+                        }
                         hasChanges = false
                     }
                 },
@@ -922,6 +947,7 @@ fun PinEditScreen(
                                     MediaFileHelper.deleteFiles(context, refs)
                                 }
                             }
+                            discardDraft()
                             onBack(pinLat, pinLng)
                         }
                     },

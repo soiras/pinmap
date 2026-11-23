@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,6 +29,7 @@ import com.sinus.pinmap.ui.utils.AppSettings
 import com.sinus.pinmap.ui.utils.CIRCLE_RADIUS_OPTIONS
 import com.sinus.pinmap.ui.utils.circleRadiusLabel
 import com.sinus.pinmap.ui.utils.AuthState
+import com.sinus.pinmap.ui.utils.DatabaseBackup
 import com.sinus.pinmap.ui.utils.PinExporter
 import com.sinus.pinmap.ui.utils.PinImporter
 import kotlinx.coroutines.Dispatchers
@@ -52,8 +55,14 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     var hasData by remember { mutableStateOf(false) }
     var importPreview by remember { mutableStateOf<PinImporter.ImportPreview?>(null) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var backups by remember { mutableStateOf<List<DatabaseBackup.BackupInfo>>(emptyList()) }
+    var showBackupList by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<DatabaseBackup.BackupInfo?>(null) }
+    var showRestartHint by remember { mutableStateOf(false) }
+    var backupBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        backups = DatabaseBackup.listBackups(context)
         val pinRepo = PinRepository(database.pinStore())
         pinRepo.getAllPins().collect { pinList ->
             hasData = pinList.isNotEmpty()
@@ -250,6 +259,58 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 enabled = !isBusy,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("导入数据") }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            Text("数据库备份", style = MaterialTheme.typography.titleLarge)
+
+            Text(
+                text = if (backups.isEmpty()) {
+                    "还没有备份。每次启动会在打开数据库之前自动留一份，保留最近 5 份。"
+                } else {
+                    val latest = backups.first()
+                    "最近备份 ${formatBackupTime(latest.createdAt)} · ${latest.pinCount} 个标记 · " +
+                        "${formatBackupSize(latest.size)}（共 ${backups.size} 份）"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (!backupBusy) {
+                            backupBusy = true
+                            scope.launch {
+                                try {
+                                    val info = withContext(Dispatchers.IO) {
+                                        DatabaseBackup.backupNow(context, database.openHelper.writableDatabase)
+                                    }
+                                    backups = DatabaseBackup.listBackups(context)
+                                    Toast.makeText(
+                                        context,
+                                        if (info != null) "已备份（${info.pinCount} 个标记）" else "备份失败",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "备份失败：${e.message}", Toast.LENGTH_SHORT).show()
+                                }
+                                backupBusy = false
+                            }
+                        }
+                    },
+                    enabled = !backupBusy && hasData,
+                    modifier = Modifier.weight(1f)
+                ) { Text("立即备份") }
+                OutlinedButton(
+                    onClick = {
+                        backups = DatabaseBackup.listBackups(context)
+                        showBackupList = true
+                    },
+                    enabled = !backupBusy && backups.isNotEmpty(),
+                    modifier = Modifier.weight(1f)
+                ) { Text("从备份恢复") }
+            }
         }
 
         if (isBusy) {
@@ -331,4 +392,103 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             }
         )
     }
+
+    if (showBackupList) {
+        AlertDialog(
+            onDismissRequest = { showBackupList = false },
+            title = { Text("选择备份") },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                    itemsIndexed(backups) { _, info ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    pendingRestore = info
+                                    showBackupList = false
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            Text(formatBackupTime(info.createdAt), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "${info.pinCount} 个标记 · ${info.categoryCount} 个分类 · ${formatBackupSize(info.size)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBackupList = false }) { Text("关闭") }
+            }
+        )
+    }
+
+    pendingRestore?.let { info ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("恢复备份") },
+            text = {
+                Text(
+                    "将用 ${formatBackupTime(info.createdAt)} 的备份（${info.pinCount} 个标记）覆盖当前数据库，" +
+                        "重启应用后生效。当前数据库会先存一份 pre_restore 副本。"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ok = DatabaseBackup.restore(context, info)
+                        pendingRestore = null
+                        if (ok) {
+                            showRestartHint = true
+                        } else {
+                            Toast.makeText(context, "无法恢复：备份版本高于当前应用", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                ) { Text("确认恢复") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showRestartHint) {
+        AlertDialog(
+            onDismissRequest = { showRestartHint = false },
+            title = { Text("恢复已排队") },
+            text = { Text("重启应用后会使用选中的备份覆盖当前数据库。") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRestartHint = false
+                        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                        if (intent != null) {
+                            intent.addFlags(
+                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                            )
+                            context.startActivity(intent)
+                        }
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }
+                ) { Text("立即重启") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestartHint = false }) { Text("稍后") }
+            }
+        )
+    }
 }
+
+private fun formatBackupTime(timestamp: Long): String =
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+private fun formatBackupSize(bytes: Long): String =
+    if (bytes >= 1024 * 1024) {
+        String.format(Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+    } else {
+        "${bytes / 1024} KB"
+    }

@@ -21,6 +21,9 @@ interface FieldValueStore {
     @Query("SELECT * FROM field_values WHERE fieldTemplateId = :fieldTemplateId")
     fun getFieldValuesByTemplate(fieldTemplateId: Long): Flow<List<FieldValue>>
 
+    @Query("SELECT * FROM field_values WHERE fieldTemplateId = :fieldTemplateId")
+    suspend fun getFieldValuesByTemplateOnce(fieldTemplateId: Long): List<FieldValue>
+
     @Insert
     suspend fun insertFieldValue(fieldValue: FieldValue): Long
 
