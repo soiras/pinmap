@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Edit
@@ -90,7 +89,6 @@ import com.sinus.pinmap.ui.components.MediaAdjuster
 import com.sinus.pinmap.ui.icon
 import com.sinus.pinmap.ui.label
 import com.sinus.pinmap.ui.components.MediaImageView
-import com.sinus.pinmap.ui.utils.PinExporter
 import com.amap.api.services.core.PoiItemV2
 import com.amap.api.services.core.LatLonPoint
 import com.amap.api.services.geocoder.GeocodeSearch
@@ -439,26 +437,6 @@ fun PinEditScreen(
                         }
                     }
                     if (!isCreate) {
-                        var exportProgress by remember { mutableStateOf(0f) }
-                        IconButton(onClick = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    PinExporter.exportByPin(context, database, pinId,
-                                        onProgress = { done, total -> exportProgress = done.toFloat() / total },
-                                        fileName = "export_pin_${title.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.pinmap"
-                                    )
-                                }.let { uri ->
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                        type = "application/octet-stream"
-                                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(android.content.Intent.createChooser(intent, "导出标记"))
-                                }
-                            }
-                        }) {
-                            Icon(Icons.Default.Share, contentDescription = "导出标记")
-                        }
                         IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(Icons.Default.Delete, contentDescription = "删除标记")
                         }
