@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -41,7 +40,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.IntOffset
@@ -71,6 +69,7 @@ import com.sinus.pinmap.data.entity.MarkKind
 import com.sinus.pinmap.data.entity.Pin
 import com.sinus.pinmap.data.repository.PinRepository
 import com.sinus.pinmap.ui.components.CategoryBadge
+import com.sinus.pinmap.ui.components.MediaImageView
 import com.sinus.pinmap.ui.components.PinItem
 import com.sinus.pinmap.ui.color
 import com.sinus.pinmap.ui.icon
@@ -451,8 +450,9 @@ fun MapScreen(
             aMap.setOnMarkerClickListener { marker ->
                 marker.hideInfoWindow()
                 val pinId = marker.snippet?.toLongOrNull() ?: return@setOnMarkerClickListener false
-                val pin = pins.find { it.id == pinId }
-                if (pin?.avatarPath != null) {
+                val pin = pins.find { it.id == pinId } ?: return@setOnMarkerClickListener false
+                // 预览已打开时，点击其他标记直接切换内容；未打开时头像标记进预览，其余进编辑
+                if (viewerPin != null || pin.avatarPath != null) {
                     viewerPin = pin
                 } else {
                     onNavigateToEdit(pinId)
@@ -988,10 +988,14 @@ fun MapScreen(
                         }
                     } else {
                         Text(
-                            text = "返回",
+                            text = "编辑",
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .clickable { viewerPin = null }
+                                .clickable {
+                                    val id = viewerPin?.id ?: return@clickable
+                                    viewerPin = null
+                                    onNavigateToEdit(id)
+                                }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
@@ -1089,17 +1093,16 @@ fun MapScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 if (pin.avatarPath != null) {
-                                    Image(
-                                        painter = coil.compose.rememberAsyncImagePainter(
-                                            if (pin.avatarPath.startsWith("/")) pin.avatarPath
-                                            else "file://${pin.avatarPath}"
-                                        ),
-                                        contentDescription = null,
+                                    MediaImageView(
+                                        uri = if (pin.avatarPath.startsWith("/")) pin.avatarPath
+                                        else "file://${pin.avatarPath}",
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(180.dp)
-                                            .clip(RoundedCornerShape(16.dp)),
-                                        contentScale = ContentScale.Crop
+                                            .height(180.dp),
+                                        shape = RoundedCornerShape(16.dp),
+                                        scale = pin.avatarScale,
+                                        offsetX = pin.avatarOffsetX,
+                                        offsetY = pin.avatarOffsetY
                                     )
                                 }
                                 Row(
@@ -1136,17 +1139,6 @@ fun MapScreen(
                                 }
                                 pin.description?.let {
                                     Text(it, style = MaterialTheme.typography.bodyMedium)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = {
-                                        viewerPin = null
-                                        onNavigateToEdit(pin.id)
-                                    }) {
-                                        Text("编辑")
-                                    }
-                                    OutlinedButton(onClick = { circleCenter = null; viewerPin = null }) {
-                                        Text("关闭")
-                                    }
                                 }
                             }
                         }
@@ -1205,9 +1197,21 @@ fun MapScreen(
                     val cy = size / 2f
                     val r = size / 2f - PADDING_4F
                     val minDim = minOf(avatarBitmap.width, avatarBitmap.height)
-                    val srcX = ((avatarBitmap.width - minDim) / 2f).toInt()
-                    val srcY = ((avatarBitmap.height - minDim) / 2f).toInt()
-                    val srcRect = android.graphics.Rect(srcX, srcY, srcX + minDim, srcY + minDim)
+                    // 与列表/详情一致：按 scale + 归一化偏移取源区域
+                    val avatarScale = pin.avatarScale.coerceAtLeast(1f)
+                    val side = minDim / avatarScale
+                    val halfShift = (minDim - side) / 2f
+                    val maxLeft = (avatarBitmap.width - side).coerceAtLeast(0f)
+                    val maxTop = (avatarBitmap.height - side).coerceAtLeast(0f)
+                    // offset>0 表示图片右移（显示左侧内容），源窗口相应左移
+                    val left = (avatarBitmap.width / 2f - side / 2f - pin.avatarOffsetX.coerceIn(-1f, 1f) * halfShift)
+                        .coerceIn(0f, maxLeft)
+                    val top = (avatarBitmap.height / 2f - side / 2f - pin.avatarOffsetY.coerceIn(-1f, 1f) * halfShift)
+                        .coerceIn(0f, maxTop)
+                    val srcRect = android.graphics.Rect(
+                        left.toInt(), top.toInt(),
+                        (left + side).toInt(), (top + side).toInt()
+                    )
                     val dstRect = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
                     val clipPath = android.graphics.Path()
                         .apply { addCircle(cx, cy, r, android.graphics.Path.Direction.CW) }
