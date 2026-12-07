@@ -50,7 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amap.api.maps.CameraUpdateFactory
-import com.sinus.pinmap.ui.utils.loadOrientedBitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -1169,7 +1169,7 @@ fun MapScreen(
                     try {
                         val filePath =
                             if (path.startsWith("file://")) path.toUri().path else path
-                        filePath?.let { loadOrientedBitmap(it) }
+                        filePath?.let { BitmapFactory.decodeFile(it) }
                     } catch (_: Exception) {
                         null
                     }
@@ -1200,12 +1200,13 @@ fun MapScreen(
                     // 与列表/详情一致：按 scale + 归一化偏移取源区域
                     val avatarScale = pin.avatarScale.coerceAtLeast(1f)
                     val side = minDim / avatarScale
+                    val halfShift = (minDim - side) / 2f
                     val maxLeft = (avatarBitmap.width - side).coerceAtLeast(0f)
                     val maxTop = (avatarBitmap.height - side).coerceAtLeast(0f)
-                    // 与 MediaImageView 一致：偏移对「该轴可移动余量」归一化，+1 贴左/上边缘
-                    val left = (maxLeft / 2f - pin.avatarOffsetX.coerceIn(-1f, 1f) * maxLeft / 2f)
+                    // offset>0 表示图片右移（显示左侧内容），源窗口相应左移
+                    val left = (avatarBitmap.width / 2f - side / 2f - pin.avatarOffsetX.coerceIn(-1f, 1f) * halfShift)
                         .coerceIn(0f, maxLeft)
-                    val top = (maxTop / 2f - pin.avatarOffsetY.coerceIn(-1f, 1f) * maxTop / 2f)
+                    val top = (avatarBitmap.height / 2f - side / 2f - pin.avatarOffsetY.coerceIn(-1f, 1f) * halfShift)
                         .coerceIn(0f, maxTop)
                     val srcRect = android.graphics.Rect(
                         left.toInt(), top.toInt(),
