@@ -1285,6 +1285,9 @@ fun MapScreen(
                 val dimmed = dimById[pin.id] == true
                 val pinChanged = prevPin == null || prevPin.title != pin.title ||
                     prevPin.avatarPath != pin.avatarPath ||
+                    prevPin.avatarScale != pin.avatarScale ||
+                    prevPin.avatarOffsetX != pin.avatarOffsetX ||
+                    prevPin.avatarOffsetY != pin.avatarOffsetY ||
                     prevPin.categoryId != pin.categoryId ||
                     prevPin.markKind != pin.markKind ||
                     prevPin.latitude != pin.latitude ||
