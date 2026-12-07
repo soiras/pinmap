@@ -1,5 +1,7 @@
 package com.sinus.pinmap.ui.components
 
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -22,9 +24,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 /**
@@ -52,9 +57,24 @@ fun MediaAdjuster(
     val context = LocalContext.current
 
     val painter = coil.compose.rememberAsyncImagePainter(uri)
-    val intrinsic = painter.intrinsicSize
-    val imgW = intrinsic.width.takeIf { it.isFinite() } ?: 0f
-    val imgH = intrinsic.height.takeIf { it.isFinite() } ?: 0f
+
+    // painter.intrinsicSize 要等第一次绘制后才有值，用它算尺寸会一直是 0（整屏全黑），
+    // 这里直接读图片头拿宽高。
+    var imageSize by remember(uri) { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(uri) {
+        imageSize = withContext(Dispatchers.IO) {
+            runCatching {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(Uri.parse(uri))?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                }
+                IntSize(options.outWidth, options.outHeight)
+            }.getOrDefault(IntSize.Zero)
+        }
+    }
+    val imgW = imageSize.width.toFloat()
+    val imgH = imageSize.height.toFloat()
+    val imageReady = imgW > 0f && imgH > 0f
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -120,22 +140,24 @@ fun MediaAdjuster(
                         })
                     }
             ) {
-                Image(
-                    painter = painter,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(imageW, imageH)
-                        .graphicsLayer {
-                            translationX = tx
-                            translationY = ty
-                        }
-                )
+                if (imageReady) {
+                    Image(
+                        painter = painter,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(imageW, imageH)
+                            .graphicsLayer {
+                                translationX = tx
+                                translationY = ty
+                            }
+                    )
+                }
             }
 
-            // 圆形选区外的遮罩 + 描边
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            // 圆形选区外的遮罩 + 描边（图片尺寸未知时不画，避免整屏被遮黑）
+            if (imageReady) Canvas(modifier = Modifier.fillMaxSize()) {
                 val r = min(size.width, size.height) / 2f
                 val cx = size.width / 2f
                 val cy = size.height / 2f
@@ -154,8 +176,11 @@ fun MediaAdjuster(
             }
 
             Text(
-                text = if (covered) "拖动调整位置，双指缩放，双击切换整图/铺满"
-                else "放大到铺满圆形区域后才能确定，双击可快速铺满",
+                text = when {
+                    !imageReady -> "图片加载中…"
+                    covered -> "拖动调整位置，双指缩放，双击切换整图/铺满"
+                    else -> "放大到铺满圆形区域后才能确定，双击可快速铺满"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (covered) Color.White else Color(0xFFFFC107),
                 modifier = Modifier
