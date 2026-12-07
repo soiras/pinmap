@@ -82,6 +82,7 @@ dependencies {
 
     // Coil 图片加载
     implementation(libs.coil.compose)
+    implementation(libs.androidx.exifinterface)
 
     // OkHttp
     implementation(libs.okhttp)
