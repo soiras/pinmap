@@ -3,6 +3,7 @@ package com.sinus.pinmap.ui.utils
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.net.Uri
 import android.util.LruCache
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
@@ -29,13 +30,18 @@ fun loadOrientedBitmap(
     if (useCache) {
         bitmapCache.get(key)?.let { return it }
     }
-    val bitmap = decodeScaled(path, targetPx) ?: return null
-    val oriented = applyExifRotation(path, bitmap)
+    val filePath = toFilePath(path)
+    val bitmap = decodeScaled(filePath, targetPx) ?: return null
+    val oriented = applyExifRotation(filePath, bitmap)
     if (useCache) {
         bitmapCache.put(key, oriented)
     }
     return oriented
 }
+
+/** 库里存的是 file:// URI，解码前转成真实路径。 */
+private fun toFilePath(uriOrPath: String): String =
+    if (uriOrPath.startsWith("file://")) Uri.parse(uriOrPath).path ?: uriOrPath else uriOrPath
 
 private fun decodeScaled(path: String, targetPx: Int): Bitmap? {
     if (!File(path).exists()) return null
