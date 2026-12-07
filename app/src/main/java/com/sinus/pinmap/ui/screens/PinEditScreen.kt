@@ -1140,7 +1140,6 @@ fun PinEditScreen(
     if (adjustingAvatar && adjustingAvatarUri != null) {
         MediaAdjuster(
             uri = adjustingAvatarUri,
-            initialScale = avatarScale,
             initialOffsetX = avatarOffsetX,
             initialOffsetY = avatarOffsetY,
             onDismiss = { adjustingAvatar = false },
