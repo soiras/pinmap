@@ -116,7 +116,8 @@ fun MediaAdjuster(
                         contentScale = ContentScale.FillBounds,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(imageW, imageH)
+                            // requiredSize：尺寸可超出父约束，避免放大后被屏幕边界压扁
+                            .requiredSize(imageW, imageH)
                             .graphicsLayer {
                                 translationX = tx
                                 translationY = ty
