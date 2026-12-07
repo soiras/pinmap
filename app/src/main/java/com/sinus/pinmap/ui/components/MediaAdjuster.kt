@@ -1,7 +1,5 @@
 package com.sinus.pinmap.ui.components
 
-import android.graphics.BitmapFactory
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -24,12 +22,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 
@@ -62,20 +57,7 @@ fun MediaAdjuster(
 
     val painter = coil.compose.rememberAsyncImagePainter(uri)
 
-    // painter.intrinsicSize 要等第一次绘制后才有值，用它算尺寸会一直是 0（整屏全黑），
-    // 这里直接读图片头拿宽高。
-    var imageSize by remember(uri) { mutableStateOf(IntSize.Zero) }
-    LaunchedEffect(uri) {
-        imageSize = withContext(Dispatchers.IO) {
-            runCatching {
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(Uri.parse(uri))?.use {
-                    BitmapFactory.decodeStream(it, null, options)
-                }
-                IntSize(options.outWidth, options.outHeight)
-            }.getOrDefault(IntSize.Zero)
-        }
-    }
+    val imageSize = rememberImageIntrinsicSize(uri)
     val imgW = imageSize.width.toFloat()
     val imgH = imageSize.height.toFloat()
     val imageReady = imgW > 0f && imgH > 0f

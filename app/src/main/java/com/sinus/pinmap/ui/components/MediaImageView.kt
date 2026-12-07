@@ -32,9 +32,9 @@ fun MediaImageView(
     var viewHeight by remember { mutableFloatStateOf(0f) }
 
     val painter = coil.compose.rememberAsyncImagePainter(uri)
-    val intrinsic = painter.intrinsicSize
-    val imgW = intrinsic.width.takeIf { it.isFinite() } ?: 0f
-    val imgH = intrinsic.height.takeIf { it.isFinite() } ?: 0f
+    val intrinsic = rememberImageIntrinsicSize(uri)
+    val imgW = intrinsic.width.toFloat()
+    val imgH = intrinsic.height.toFloat()
 
     // Crop 基准：图片铺满容器所需缩放（图片尺寸 = 容器尺寸 × cropScale）
     val cropScale = if (viewWidth > 0f && viewHeight > 0f && imgW > 0f && imgH > 0f) {
