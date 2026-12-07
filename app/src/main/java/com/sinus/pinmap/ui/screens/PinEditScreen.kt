@@ -307,7 +307,11 @@ fun PinEditScreen(
                         createdMedia.add(uriStr)
                         if (tid == AVATAR_TEMPLATE_ID) {
                             avatarDeleted = false
-                            editingAvatar = uriStr; markDirty()
+                            editingAvatar = uriStr
+                            editingAvatarScale = 1f
+                            editingAvatarOffsetX = 0f
+                            editingAvatarOffsetY = 0f
+                            markDirty()
                         } else {
                             val existing = fieldValues[tid]?.map { it.value ?: "" } ?: emptyList()
                             val current = editingImages[tid] ?: existing
@@ -1140,6 +1144,7 @@ fun PinEditScreen(
     if (adjustingAvatar && adjustingAvatarUri != null) {
         MediaAdjuster(
             uri = adjustingAvatarUri,
+            initialScale = avatarScale,
             initialOffsetX = avatarOffsetX,
             initialOffsetY = avatarOffsetY,
             onDismiss = { adjustingAvatar = false },

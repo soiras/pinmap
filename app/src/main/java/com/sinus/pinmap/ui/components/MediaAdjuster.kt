@@ -30,28 +30,32 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.max
 import kotlin.math.min
 
+private const val MAX_MEDIA_ZOOM = 4f
+
 /**
- * 圆形头像显示区域调整器（整图可见模式）。
+ * 圆形头像显示区域调整器。
  *
- * 打开时图片完整显示（1 倍 = 适配），圆外压暗，圆内即最终头像范围；
- * 双指缩放、单指拖动调整取景，缩放到图片盖满圆形后才能确定；
- * 双击在「整图」和「刚好铺满」之间切换。
+ * 打开时直接显示上次保存的取景（无历史时按「刚好盖满圆形」显示），
+ * 图片任何时候都不会小于圆形直径；双指缩放、单指拖动调整，
+ * 双击在 1x 与 2x 之间切换。
  *
- * 确定的参数与列表 / 详情共用：scale 以「铺满圆形」为 1 倍基准（≥1），
+ * 参数与列表 / 详情 / 地图共用：scale 以「盖满圆形」为 1 倍基准（>=1），
  * offset 为超出圆形范围的归一化平移量（-1~1）。
  */
 @Composable
 fun MediaAdjuster(
     uri: String,
+    initialScale: Float,
     initialOffsetX: Float,
     initialOffsetY: Float,
     onDismiss: () -> Unit,
     onConfirm: (scale: Float, offsetX: Float, offsetY: Float) -> Unit,
     onPickNew: () -> Unit
 ) {
-    var zoom by remember { mutableFloatStateOf(1f) }
+    var zoom by remember { mutableFloatStateOf(initialScale.coerceIn(1f, MAX_MEDIA_ZOOM)) }
     var offsetX by remember { mutableFloatStateOf(initialOffsetX.coerceIn(-1f, 1f)) }
     var offsetY by remember { mutableFloatStateOf(initialOffsetY.coerceIn(-1f, 1f)) }
     val context = LocalContext.current
@@ -89,25 +93,14 @@ fun MediaAdjuster(
             val sideDp = minOf(maxWidth, maxHeight)
             val sidePx = with(density) { sideDp.toPx() }
 
-            // 1 倍 = 整图适配到圆形选区的外接正方形
-            val fitScalePx = if (imgW > 0f && imgH > 0f) {
-                min(sidePx / imgW, sidePx / imgH)
-            } else 0f
-            val baseW = imgW * fitScalePx
-            val baseH = imgH * fitScalePx
-            val coverScalePx = if (imgW > 0f && imgH > 0f) {
-                maxOf(sidePx / imgW, sidePx / imgH)
-            } else 0f
-            // 铺满所需的缩放倍率（相对 1 倍整图）
-            val coverZoom = if (baseW > 0f && baseH > 0f) {
-                maxOf(sidePx / baseW, sidePx / baseH)
-            } else 1f
-
+            // 1 倍 = 图片短边刚好等于圆直径（盖满圆形）
+            val coverScalePx = if (imageReady) max(sidePx / imgW, sidePx / imgH) else 0f
+            val baseW = imgW * coverScalePx
+            val baseH = imgH * coverScalePx
             val dispW = baseW * zoom
             val dispH = baseH * zoom
             val maxOverX = ((dispW - sidePx) / 2f).coerceAtLeast(0f)
             val maxOverY = ((dispH - sidePx) / 2f).coerceAtLeast(0f)
-            val covered = dispW >= sidePx - 0.5f && dispH >= sidePx - 0.5f
             val tx = offsetX * maxOverX
             val ty = offsetY * maxOverY
             val imageW = with(density) { dispW.toDp() }
@@ -116,27 +109,21 @@ fun MediaAdjuster(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
+                    .pointerInput(imageReady) {
                         detectTransformGestures { _, pan, gestureZoom, _ ->
-                            val newZoom = (zoom * gestureZoom).coerceIn(1f, 6f)
-                            val newW = baseW * newZoom
-                            val newH = baseH * newZoom
-                            val overX = ((newW - sidePx) / 2f).coerceAtLeast(0f)
-                            val overY = ((newH - sidePx) / 2f).coerceAtLeast(0f)
+                            if (!imageReady) return@detectTransformGestures
+                            val newZoom = (zoom * gestureZoom).coerceIn(1f, MAX_MEDIA_ZOOM)
+                            val newOverX = ((baseW * newZoom - sidePx) / 2f).coerceAtLeast(0f)
+                            val newOverY = ((baseH * newZoom - sidePx) / 2f).coerceAtLeast(0f)
                             zoom = newZoom
-                            if (overX > 0f) offsetX = (offsetX + pan.x / overX).coerceIn(-1f, 1f)
-                            if (overY > 0f) offsetY = (offsetY + pan.y / overY).coerceIn(-1f, 1f)
+                            if (newOverX > 0f) offsetX = (offsetX + pan.x / newOverX).coerceIn(-1f, 1f)
+                            if (newOverY > 0f) offsetY = (offsetY + pan.y / newOverY).coerceIn(-1f, 1f)
                         }
                     }
-                    .pointerInput(baseW, baseH, sidePx) {
+                    .pointerInput(imageReady) {
                         detectTapGestures(onDoubleTap = {
-                            if (baseW > 0f && baseH > 0f) {
-                                zoom = if (zoom < coverZoom * 0.98f) {
-                                    coverZoom.coerceAtMost(6f)
-                                } else {
-                                    1f
-                                }
-                            }
+                            if (!imageReady) return@detectTapGestures
+                            zoom = if (zoom > 1.05f) 1f else 2f
                         })
                     }
             ) {
@@ -176,13 +163,9 @@ fun MediaAdjuster(
             }
 
             Text(
-                text = when {
-                    !imageReady -> "图片加载中…"
-                    covered -> "拖动调整位置，双指缩放，双击切换整图/铺满"
-                    else -> "放大到铺满圆形区域后才能确定，双击可快速铺满"
-                },
+                text = if (imageReady) "拖动调整位置，双指缩放，双击切换 1x / 2x" else "图片加载中…",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (covered) Color.White else Color(0xFFFFC107),
+                color = Color.White,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(16.dp)
@@ -199,13 +182,11 @@ fun MediaAdjuster(
                 TextButton(onClick = onPickNew) { Text("重新选择", color = Color.White) }
                 TextButton(onClick = onDismiss) { Text("取消", color = Color.White) }
                 Button(onClick = {
-                    if (!covered || coverScalePx <= 0f) {
-                        Toast.makeText(context, "请先放大到铺满圆形区域", Toast.LENGTH_SHORT).show()
+                    if (!imageReady) {
+                        Toast.makeText(context, "图片还在加载", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
-                    // 换算成以「铺满」为 1 倍的存储倍率
-                    val storedScale = (fitScalePx * zoom) / coverScalePx
-                    onConfirm(storedScale.coerceAtLeast(1f), offsetX, offsetY)
+                    onConfirm(zoom.coerceAtLeast(1f), offsetX, offsetY)
                 }) { Text("确定") }
             }
         }
