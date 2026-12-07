@@ -50,7 +50,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amap.api.maps.CameraUpdateFactory
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -98,6 +97,7 @@ import com.sinus.pinmap.data.repository.CategoryRepository
 import com.sinus.pinmap.data.repository.FieldTemplateRepository
 import com.sinus.pinmap.data.repository.FieldValueRepository
 import com.sinus.pinmap.ui.utils.AiSearchClient
+import com.sinus.pinmap.ui.utils.loadOrientedBitmap
 import com.sinus.pinmap.ui.utils.AppSettings
 import com.sinus.pinmap.ui.utils.AuthState
 import com.sinus.pinmap.ui.utils.CIRCLE_RADIUS_OPTIONS
@@ -1169,7 +1169,7 @@ fun MapScreen(
                     try {
                         val filePath =
                             if (path.startsWith("file://")) path.toUri().path else path
-                        filePath?.let { BitmapFactory.decodeFile(it) }
+                        filePath?.let { loadOrientedBitmap(it, targetPx = 256) }
                     } catch (_: Exception) {
                         null
                     }
@@ -1200,13 +1200,13 @@ fun MapScreen(
                     // 与列表/详情一致：按 scale + 归一化偏移取源区域
                     val avatarScale = pin.avatarScale.coerceAtLeast(1f)
                     val side = minDim / avatarScale
-                    val halfShift = (minDim - side) / 2f
+                    // 各轴用自己的余量，长图上偏移才不会被短边压缩
                     val maxLeft = (avatarBitmap.width - side).coerceAtLeast(0f)
                     val maxTop = (avatarBitmap.height - side).coerceAtLeast(0f)
                     // offset>0 表示图片右移（显示左侧内容），源窗口相应左移
-                    val left = (avatarBitmap.width / 2f - side / 2f - pin.avatarOffsetX.coerceIn(-1f, 1f) * halfShift)
+                    val left = (maxLeft / 2f - pin.avatarOffsetX.coerceIn(-1f, 1f) * maxLeft / 2f)
                         .coerceIn(0f, maxLeft)
-                    val top = (avatarBitmap.height / 2f - side / 2f - pin.avatarOffsetY.coerceIn(-1f, 1f) * halfShift)
+                    val top = (maxTop / 2f - pin.avatarOffsetY.coerceIn(-1f, 1f) * maxTop / 2f)
                         .coerceIn(0f, maxTop)
                     val srcRect = android.graphics.Rect(
                         left.toInt(), top.toInt(),
